@@ -44,7 +44,11 @@ class Jsonrpc(IModule):
         _proto = self.ctx.Irc.Protocol
         _dnickname = self.ctx.Config.SERVICE_NICKNAME
         _dchanlog = self.ctx.Config.SERVICE_CHANLOG
-        _json_url = self.ctx.Config.JSONRPC_URL
+        _json_url = (
+            self.ctx.Config.JSONRPC_URL
+            if self.ctx.Config.JSONRPC_METHOD == 'http'
+            else self.ctx.Config.JSONRPC_PATH_TO_SOCKET_FILE
+        )
 
         if response.error.code != 0:
             await _proto.send_priv_msg(

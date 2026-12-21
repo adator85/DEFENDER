@@ -353,8 +353,8 @@ class Base:
                     __name = __thread.name
                     __id = __thread.ident
                     if isinstance(_args.exc_value, TypeError):
-                        self.logs.error("You must add 'event' as first argument to your thread function '%s-%s'",
-                                        __name, __id)
+                        self.logs.error("You must add 'event' as first argument to your thread function '%s-%s-%s'",
+                                        __name, __id, _args.exc_value)
                         return None
 
                     self.logs.error('Thread failed: %s (%s) %s-%s',
@@ -595,12 +595,24 @@ class Base:
             )
         '''
 
+        table_core_trust = f'''CREATE TABLE IF NOT EXISTS {self.Config.TABLE_TRUST} (
+            ip TEXT PRIMARY KEY,
+            score INTEGER,
+            connected INTEGER,
+            connexion_datetime TEXT,
+            increment_datetime TEXT,
+            last_seen_datetime TEXT,
+            initial_connexion_datetime TEXT
+            )
+        '''
+
         await self.db_execute_query(table_core_log)
         await self.db_execute_query(table_core_log_command)
         await self.db_execute_query(table_core_module)
         await self.db_execute_query(table_core_admin)
         await self.db_execute_query(table_core_channel)
         await self.db_execute_query(table_core_config)
+        await self.db_execute_query(table_core_trust)
 
         # Patch database
         await self.db_patch(self.Config.TABLE_ADMIN, "language", "TEXT")

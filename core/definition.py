@@ -96,6 +96,16 @@ class MReputation(MainModel):
     secret_code: str | None = None
 
 @dataclass
+class MTrust(MainModel):
+    ip: str
+    score: int
+    connected: bool
+    connexion_datetime: datetime | None = None
+    increment_datetime: datetime | None = None
+    last_seen_datetime: datetime | None = None
+    initial_connexion_datetime: datetime = field(default=datetime.now())
+
+@dataclass
 class ChannelMembers(MainModel):
     level: str
     uid: str
@@ -278,6 +288,9 @@ class MConfig(MainModel):
     TABLE_CHANNEL: str = "core_channel"
     """Core channel table"""
 
+    TABLE_TRUST: str = "core_trust"
+    """Core trust table"""
+
     CURRENT_VERSION: str | None = None
     """Current version of Defender"""
 
@@ -317,11 +330,17 @@ class MConfig(MainModel):
     DEFENDER_HEARTBEAT_FREQUENCY: int = 2
     """Frequency in seconds between every pulse (default: 30 seconds)"""
 
+    REPUTATION_SYSTEM: bool = True
+    """Enable defender reputation system. (default: True)"""
+
     OS_SEP: str = sep
     """The OS Separator. (default: os.sep)"""
 
     HSID: str | None = None
     """Host Server ID. The Server ID of the server who is hosting Defender. (Default: None)"""
+
+    DATETIME_FORMAT: str = '%Y-%m-%d %H:%M:%S.%f'
+    """Default Datetime Format. (Default: %Y-%m-%d %H:%M:%S.%f)"""
 
     SSL_VERSION: str | None = None
     """If SSL is used. This variable will be filled out by the system. (Default: None)"""

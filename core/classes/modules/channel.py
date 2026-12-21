@@ -257,6 +257,16 @@ class Channel:
 
         return False
 
+    def count_channels_where_user_is_connected(self, uid: str) -> int:
+
+        _count = 0
+        for c in self.UID_CHANNEL_DB:
+            for u in c.members:
+                if u.uid == uid:
+                    _count += 1
+
+        return _count
+
     def clean_channel(self) -> None:
         """If channel doesn't contain any client this method will remove the channel
         """
@@ -286,6 +296,14 @@ class Channel:
                 return _channel
 
         return None
+
+    def get_all_channels(self) -> list[MChannel]:
+        """Get the list of all channels.
+
+        Returns:
+            UID_CHANNEL_DB: The instance of UID_CHANNEL_DB
+        """
+        return self.UID_CHANNEL_DB
 
     def is_valid_channel(self, channel_to_check: str) -> bool:
         """Check if the string has the # caractere and return True if this is a valid channel

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Optional
 from ssl import SSLEOFError, SSLError
 from core.classes.interfaces.iprotocol import IProtocol
-from core.definition import MSasl, MUser, MChannel, ChannelMembers
+from core.definition import MSasl, MUser, MChannel, ChannelMembers, MTrust
 from core.utils import tr
 
 
@@ -188,6 +188,7 @@ class Unrealircd6(IProtocol):
         unixtime = self._ctx.Utils.get_unixtime()
         
         _bind_address = self._ctx.Utils.encrypt_ipaddress(self._ctx.Config.SERVICE_IP)
+        _current_dt = datetime.now()
 
         await self.send2socket(f":{server_id} PASS :{server_password}", print_log=False)
         await self.send2socket(f":{server_id} PROTOCTL SID NOQUIT NICKv2 SJOIN SJ3 NICKIP TKLEXT2 NEXTBANS CLK EXTSWHOIS MLOCK MTAGS")
@@ -201,6 +202,17 @@ class Unrealircd6(IProtocol):
         await self.send_sjoin(service_channel_log)
         await self.send2socket(f":{server_id} TKL + Q * {service_nickname} {service_hostname} 0 {unixtime} :Reserved for services")
         await self.send2socket(f":{service_id} MODE {service_channel_log} {service_cmodes}")
+
+        await self._ctx.Trust.insert(
+            MTrust(
+                ip=self._ctx.Config.SERVICE_IP,
+                score=self._ctx.Trust.SCORE_MAX,
+                connected=True,
+                connexion_datetime=_current_dt,
+                increment_datetime=_current_dt,
+                last_seen_datetime=_current_dt
+            )
+        )
 
         self._ctx.Logs.debug('Link information sent to the %s IRCd', self.name)
 
@@ -504,6 +516,7 @@ class Unrealircd6(IProtocol):
         try:
             unixtime = self._ctx.Utils.get_unixtime()
             encoded_ip = self._ctx.Base.encode_ip(remote_ip)
+            _current_dt = datetime.now()
 
             # Create the user
             self._ctx.User.insert(
@@ -515,6 +528,16 @@ class Unrealircd6(IProtocol):
                             score_connexion=28
                         )
                     )
+            await self._ctx.Trust.insert(
+                MTrust(
+                    ip=remote_ip,
+                    score=self._ctx.Trust.SCORE_MAX,
+                    connected=True,
+                    connexion_datetime=_current_dt,
+                    increment_datetime=_current_dt,
+                    last_seen_datetime=_current_dt
+                )
+            )
 
             uid_msg = f":{self._ctx.Config.SERVEUR_ID} UID {nickname} 1 {unixtime} {username} {hostname} {uid} * {umodes} {vhost} * {encoded_ip} :{realname}"
 
@@ -1205,6 +1228,8 @@ class Unrealircd6(IProtocol):
         # '001HB8G04', '0', '+iwxz', 'Clk-A62F1D18.vps.ovh.net', 'Clk-A62F1D18.vps.ovh.net', 'MyZBwg==', ':...']
         try:
             scopy = server_msg.copy()
+            _current_dt = datetime.now()
+
             _is_mtags = True if scopy[0].startswith('@') else False
 
             if _is_mtags:
@@ -1263,9 +1288,20 @@ class Unrealircd6(IProtocol):
                                 remote_ip=remote_ip,
                                 geoip=geoip,
                                 score_connexion=score_connexion,
-                                connexion_datetime=datetime.now())
+                                connexion_datetime=_current_dt)
 
             self._ctx.User.insert(_user_obj)
+
+            await self._ctx.Trust.insert(
+                self._ctx.Definition.MTrust(
+                    ip=remote_ip,
+                    score=self._ctx.Trust.SCORE_INIT,
+                    connected=True,
+                    connexion_datetime=_current_dt,
+                    increment_datetime=_current_dt,
+                    last_seen_datetime=_current_dt
+                )
+            )
 
             # Auto Auth admin via fingerprint
             dnickname = self._ctx.Config.SERVICE_NICKNAME

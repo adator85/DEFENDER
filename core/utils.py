@@ -9,6 +9,7 @@ import threading
 import base64
 import ipaddress
 from pathlib import Path
+from platform import python_version_tuple
 from re import match, sub
 from typing import Literal, Optional, Any, TYPE_CHECKING
 from datetime import datetime, timedelta
@@ -17,6 +18,7 @@ from random import choice
 from hashlib import md5, sha3_512
 from inspect import iscoroutinefunction
 from core.classes.modules.settings import global_settings
+from core.constants import DATETIME_FORMAT
 
 
 if TYPE_CHECKING:
@@ -116,6 +118,9 @@ def get_datetime() -> datetime:
     Return the current datetime in a datetime object
     """
     return datetime.now()
+
+def dt_str_to_datetime(dt: str, format: str = DATETIME_FORMAT) -> datetime:
+    return datetime.strptime(dt, format)
 
 def get_ssl_context() -> ssl.SSLContext:
     """Generate the ssl context
@@ -362,3 +367,19 @@ def encrypt_ipaddress(ipv4: str) -> str:
 
     encoded = base64.b64encode(ipaddress.ip_address(ipv4).packed).decode()
     return encoded
+
+def python_version() -> tuple[int, int, int]:
+    """Get current python version in a tuple format.
+
+    Returns:
+        tuple: Python version
+    """
+    try:
+        _version = tuple(map(int, python_version_tuple()))
+        return _version
+    except ValueError as ve:
+        if global_settings.__LOGGER is not None:
+            global_settings.__LOGGER.error('Python version: %s', python_version_tuple())
+            global_settings.__LOGGER.error('Impossible to convert the python version %s', ve)
+
+        raise
