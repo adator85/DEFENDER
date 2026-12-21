@@ -14,3 +14,5 @@ class Colors(Enum):
 
     def __str__(self) -> str:
         return str(self.value)
+
+DATETIME_FORMAT = '%Y-%m-%d %H:%M:%S.%f'

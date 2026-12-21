@@ -10,6 +10,8 @@ class ServiceLogging:
             """
             self.SRVMSG_LEVEL = 11
             self.DEFMSG_LEVEL = 12
+            self.THREAD_LEVEL = 13
+            self.ASYNCI_LEVEL = 14
             
             self.LOGGING_NAME = loggin_name
 
@@ -72,6 +74,8 @@ class ServiceLogging:
             # Init logs object
             logging.addLevelName(self.SRVMSG_LEVEL, 'SRVMSG')
             logging.addLevelName(self.DEFMSG_LEVEL, 'DEFMSG')
+            logging.addLevelName(self.THREAD_LEVEL, 'THDMSG')
+            logging.addLevelName(self.ASYNCI_LEVEL, 'AIOMSG')
             logs = logging.getLogger(logging_name)
             logs.setLevel(debug_level)
 

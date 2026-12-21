@@ -7,6 +7,7 @@ build/
 dist/
 db/
 logs/
+tests/
 __pycache__/
 configuration.json
 configuration.yaml

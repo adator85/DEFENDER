@@ -14,6 +14,7 @@ class DAsyncio:
     def __init__(self, loader: 'Loader'):
         self.ctx = loader
         self.logs = loader.Logs
+        self._iolevel = loader.ServiceLogging.ASYNCI_LEVEL
 
         self.running_iotasks: list[dfn.DTask] = self.ctx.Settings.RUNNING_ASYNC_TASKS
         self.running_iothreads: list[dfn.MThread] = self.ctx.Settings.RUNNING_ASYNC_THREADS
@@ -23,7 +24,8 @@ class DAsyncio:
                     *args,
                     task_name: Optional[str] = None,
                     run_once: bool = False,
-                    task_flag: bool = False) -> Optional[dfn.DTask]:
+                    task_flag: bool = False) -> dfn.DTask:
+
         task_event: Optional[asyncio.Event] = None
         largs = list(args)
         if task_flag:
@@ -64,7 +66,7 @@ class DAsyncio:
                 if task.get_name().lower() == name.lower():
                     for _t in self.running_iotasks:
                         if _t.task is task:
-                            self.logs.debug('Task name found: %s', task.get_name())
+                            self.logs.log(self._iolevel, 'Task name found: %s', task.get_name())
                             return _t
 
         _task = asyncio.create_task(func, name=name)
@@ -73,7 +75,7 @@ class DAsyncio:
         _dtask = dfn.DTask(_task, None)
         self.running_iotasks.append(_dtask)
 
-        self.logs.debug('[IO SAFE TASK CREATE] Name: %s', _task.get_name())
+        self.logs.log(self._iolevel, '[IO SAFE TASK CREATE] Name: %s', _task.get_name())
         return _dtask
 
     async def create_io_thread(self, func: Callable[..., object], *args,
@@ -102,8 +104,10 @@ class DAsyncio:
                     self.logs.debug('[IO THREAD RUNNING] ID: %s | NAME: %s', _thread.native_id, _thread.name)
                     return None
 
-        executor = DaemonThreadPoolExecutor(daemon=True)
-        executor.start(max_workers=1, thread_name=_name, thread_name_prefix=_name)
+        executor = DaemonThreadPoolExecutor(max_workers=1,
+                                            thread_name=_name,
+                                            thread_name_prefix=_name,
+                                            daemon=True)
         loop = asyncio.get_event_loop()
         largs = list(args)
         thread_event: Optional[threading.Event] = None
@@ -167,7 +171,7 @@ class DAsyncio:
 
         task = asyncio.create_task(func, name=name)
         task.add_done_callback(self.__asynctask_done, context=io_ctx)
-        self.logs.debug('[IO TASK CREATE] Name: %s', task.get_name())
+        self.logs.log(self._iolevel, '[IO TASK CREATE] Name: %s', task.get_name())
         return task
 
     def __asynctask_done(self,
@@ -183,15 +187,21 @@ class DAsyncio:
         task_name = self.ctx.Settings.TASKS_CTX.get()
         task_or_future = "Task"
         try:
+
+            if task.cancelled():
+                self.logs.log(self._iolevel, '[IO TASK CANCELLED] %s %s cancelled!',
+                              task_or_future, task_name)
+                return None
+
             if task.exception():
                 self.logs.error('[IO TASK CRASHED] %s %s failed with exception: %s',
                                 task_or_future, task_name, task.exception())
             else:
-                self.logs.debug('[IO TASK COMPLETED] %s %s completed successfully.',
-                                task_or_future, task_name)
+                self.logs.log(self._iolevel, '[IO TASK COMPLETED] %s %s completed successfully.',
+                              task_or_future, task_name)
         except asyncio.CancelledError as ce:
-            self.logs.debug('[IO TASK CRASHED] %s %s terminated with cancelled error. %s',
-                            task_or_future, task_name, ce)
+            self.logs.log(self._iolevel, '[IO TASK CRASHED] %s %s terminated with cancelled error. %s',
+                          task_or_future, task_name, ce, exc_info=True)
         except asyncio.InvalidStateError as ie:
-            self.logs.debug('[IO TASK CRASHED] %s %s terminated with invalid state error. %s',
-                            task_or_future, task_name, ie)
+            self.logs.log(self._iolevel, '[IO TASK CRASHED] %s %s terminated with invalid state error. %s',
+                          task_or_future, task_name, ie)

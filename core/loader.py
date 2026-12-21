@@ -11,7 +11,9 @@ import core.classes.protocols.factory as factory
 import core.constants as const
 from logging import Logger
 from core.classes.modules.settings import global_settings
-from core.classes.modules import translation, user, admin, channel, reputation, settings, sasl
+from core.classes.modules import (translation, user, admin,
+                                  channel, reputation, settings,
+                                  sasl, trust)
 from core.classes.modules.dthreads.dasyncio import DAsyncio
 
 class Loader:
@@ -67,11 +69,15 @@ class Loader:
 
         self.Settings.global_user                   = self.User
 
+        self.DAsyncio : DAsyncio                    = DAsyncio(self)
+
         self.Admin: admin.Admin                     = admin.Admin(self)
 
         self.Channel: channel.Channel               = channel.Channel(self)
 
         self.Reputation: reputation.Reputation      = reputation.Reputation(self)
+
+        self.Trust: trust.Trust                     = trust.Trust(self)
 
         self.Commands: commands_mod.Command         = commands_mod.Command(self)
 
@@ -84,8 +90,6 @@ class Loader:
         self.PFactory: factory.ProtocolFactorty     = factory.ProtocolFactorty(self)
 
         self.RpcServer: rpc_mod.JSonRpcServer       = rpc_mod.JSonRpcServer(self)
-
-        self.DAsyncio : DAsyncio                    = DAsyncio(self)
 
         self.Logs.debug(self.Utils.tr("Loader %s success", __name__))
     

@@ -125,6 +125,7 @@ def check_python_version_requirement():
 	if PYTHON_SYSTEM_VERSION < PYTHON_REQUIRED_VERSION:
 		raise RuntimeError("Your Python Version is not meeting the requirement, "
 						   f"System Version: {PYTHON_SYSTEM_VERSION} < Required Version {PYTHON_REQUIRED_VERSION}")
+	log.log(LOG_INSTALL_LEVEL, "✅ Python version OK!")
 
 def is_openrc() -> bool:
 

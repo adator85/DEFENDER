@@ -98,6 +98,9 @@ class Irc:
     async def run(self):
         try:
             self.signal = True
+
+            await self.ctx.Trust.sync_from_db()
+
             await self.connect()
             await self.listen()
         except asyncio.exceptions.IncompleteReadError as ie:
@@ -108,6 +111,9 @@ class Irc:
             self.ctx.Logs.debug("Asyncio CancelledError reached! %s", cerr)
         except KeyboardInterrupt as ke:
             self.ctx.Logs.debug("Interruption by key: %s", ke)
+        except OSError as err:
+            self.ctx.Logs.critical('Connection Failed: %s', err)
+            self.signal = False
         finally:
             self.ctx.Logs.debug("Finally we destroy it")
             await self.ctx.Base.on_serv_shutdown()
@@ -136,9 +142,9 @@ class Irc:
             self.Protocol.register_command()
             await self.Protocol.send_link()
 
-        except OSError as err:
-            self.ctx.Logs.critical('Connection Failed: %s', err)
+        except OSError:
             self.signal = False
+            raise
 
     async def listen(self):
 

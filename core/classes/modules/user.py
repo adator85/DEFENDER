@@ -228,6 +228,24 @@ class User:
 
         return user_obj.to_dict()
 
+    def get_users_from_remote_ip(self, remote_ip: str) -> list[MUser]:
+
+        _list_users: list[MUser] = []
+        
+        for u in self.UID_DB:
+            if u.remote_ip == remote_ip:
+                _list_users.append(u)
+
+        return _list_users
+
+    def get_all_users(self) -> list[MUser]:
+        """Get a list of all users.
+
+        Returns:
+            UID_DB: It returns the instance of UID_DB
+        """
+        return self.UID_DB
+
     def is_exist(self, uidornickname: str) -> bool:
         """Check if the UID or the nickname exist in the USER DB
 
