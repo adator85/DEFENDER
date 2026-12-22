@@ -79,8 +79,8 @@ class Trust:
 
         self._schema = set(MTrust(ip='', score=0, connected=False).get_attributes())
 
-        self.loader.Base.create_thread(self.thread_sys_trust_run, run_once=True)
-        self.loader.DAsyncio.create_task(self.sync_to_db, task_flag=True)
+        self.loader.DThreading.create_thread(self.thread_sys_trust_run, run_once=True)
+        self.loader.DAsyncio.create_task(self.aio_trust_sys_sync_to_db, task_flag=True)
 
         loader.Logs.info("Trust module has been started!")
 
@@ -198,7 +198,7 @@ class Trust:
 
             self.INIT = False
 
-    async def sync_to_db(self, event: asyncio.Event):
+    async def aio_trust_sys_sync_to_db(self, event: asyncio.Event):
         _table = self.loader.Config.TABLE_TRUST
         try:
             while event.is_set():

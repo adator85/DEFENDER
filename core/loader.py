@@ -15,6 +15,7 @@ from core.classes.modules import (translation, user, admin,
                                   channel, reputation, settings,
                                   sasl, trust)
 from core.classes.modules.dthreads.dasyncio import DAsyncio
+from core.classes.modules.dthreads.dthread import DThreading
 
 class Loader:
 
@@ -70,6 +71,8 @@ class Loader:
         self.Settings.global_user                   = self.User
 
         self.DAsyncio : DAsyncio                    = DAsyncio(self)
+
+        self.DThreading : DThreading                = DThreading(self)
 
         self.Admin: admin.Admin                     = admin.Admin(self)
 

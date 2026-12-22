@@ -2,8 +2,8 @@ import concurrent.futures
 import threading
 import weakref
 import inspect
-from typing import TYPE_CHECKING, Callable
-from core.definition import DThread
+from typing import TYPE_CHECKING, Any, Callable
+from core.definition import DThread, DTimer
 
 if TYPE_CHECKING:
     from core.loader import Loader
@@ -53,15 +53,25 @@ class DaemonThreadPoolExecutor(concurrent.futures.ThreadPoolExecutor):
                 # Pour les versions récentes de Python
                 pass
 
-class DefThread:
+class DThreading:
+    """The Defender Threading class.
+    """
 
     def __init__(self, loader: 'Loader'):
         
+        self.__version = '3.0'
+
         self.ctx = loader
         self.logs = loader.Logs
         self.running_threads = loader.Settings.RUNNING_THREADS
+        self.running_iothreads = loader.Settings.RUNNING_ASYNC_THREADS
+        self.running_timers = loader.Settings.RUNNING_TIMERS
 
-    def create_thread(self, func: Callable[..., object], *args, run_once: bool = False, daemon: bool = True) -> None:
+        self._thdlevel = loader.ServiceLogging.THREAD_LEVEL
+
+    def create_thread(self, func: Callable[..., object], *args,
+                      run_once: bool = False,
+                      daemon: bool = True) -> None:
         """Create a new thread and store it into running_threads variable
         The created thread must always start with a "event: threading.Event" parameter otherwise it will fail.
 
@@ -70,6 +80,7 @@ class DefThread:
             run_once (bool, optional): If true, this will never run the same function twice. Defaults to False.
             daemon (bool, optional): Run in Daemon if True. Defaults to True.
         """
+        v = self.version
         try:
             def custom_hook(_args: threading.ExceptHookArgs) -> None:
                 __thread = _args.thread
@@ -77,11 +88,12 @@ class DefThread:
                     __name = __thread.name
                     __id = __thread.ident
                     if isinstance(_args.exc_value, TypeError):
-                        self.logs.error("You must add 'event' as first argument to your thread function '%s-%s'",
-                                        __name, __id)
+                        self.logs.error("v%s You must add 'event' as first argument to your thread function '%s-%s'",
+                                        v, __name, __id)
                         return None
 
-                    self.logs.error('Thread failed: %s (%s) %s-%s',
+                    self.logs.error('Thread v%s failed: %s (%s) %s-%s',
+                                    v,
                                     _args.exc_value,
                                     type(_args.exc_value),
                                     __name, __id)
@@ -90,7 +102,8 @@ class DefThread:
             _check_event_param = inspect.signature(func).parameters
             _event_param = list(_check_event_param.keys())
             if 'event' not in _event_param:
-                self.logs.error('[THREAD V2 ERROR] You must add an "event: threading.Event" parameter to your function')
+                self.logs.error('[THREAD v%s ERROR] You must add an "event: threading.Event" parameter to your function',
+                                v)
                 del _check_event_param, _event_param
                 return None
 
@@ -103,7 +116,7 @@ class DefThread:
             _final_args = tuple(_init_args)
 
             # Clean unused threads first
-            self.ctx.Base.garbage_collector_thread()
+            self.garbage_collector_thread()
 
             if run_once:
                 for thread in self.running_threads:
@@ -114,11 +127,91 @@ class DefThread:
             _thread.start()
 
             self.running_threads.append(DThread(_thread, _event))
-            self.logs.debug('[THREAD V2 START] ID: %s | NAME: %s | #THREADS: %s',
-                            _thread.ident, _thread.name, len(threading.enumerate()))
+            self.logs.log(self._thdlevel,
+                          '[THREAD v%s START] ID: %s | NAME: %s | #THREADS: %s',
+                          v, _thread.ident, _thread.name,
+                          len(threading.enumerate()))
+
+        except Exception as err:
+            self.logs.error('v%s General Error: %s',
+                            v, err, exc_info=True)
+
+    def create_timer(self, time_to_wait: float,
+                     func: Callable[..., object],
+                     **kwargs: Any) -> None:
+
+        try:
+
+            t = threading.Timer(interval=time_to_wait, function=func, kwargs=kwargs)
+            t.name = func.__name__
+            t.start()
+
+            self.running_timers.append(DTimer(timer=t))
+
+            self.logs.log(self._thdlevel,
+                          "-- Timer ID : %s | Running Threads : %s",
+                          str(t.ident), len(threading.enumerate()))
+
+            return None
+
+        except AssertionError as ae:
+            self.logs.error('Assertion Error -> %s', ae)
+            return None
+
+    def garbage_collector_thread(self) -> None:
+        """Methode qui supprime les threads qui ont finis leurs job
+        """
+        try:
+            _iothreads = self.running_iothreads.copy()
+            _threads = self.running_threads.copy()
+
+            for _dthread in _threads:
+                _thread = _dthread.thread
+                if not _thread.is_alive():
+                    self.running_threads.remove(_dthread)
+                    self.logs.log(self._thdlevel,
+                                  '[THREAD v%s CLEAN] ID: %s | NAME: %s',
+                                  self.version, _thread.native_id, _thread.name)
+
+            for _iothread in _iothreads:
+                _iothd = _iothread.thread_obj
+                if not _iothd.is_alive():
+                    self.running_iothreads.remove(_iothread)
+                    _iothread.executor.shutdown()
+                    self.logs.log(self._thdlevel,
+                                  '[IO THREAD v%s CLEAN] ID: %s | NAME: %s',
+                                  self.version,
+                                  _iothd.native_id,
+                                  _iothd.name)
+
+            _threads_queues = list(concurrent.futures.thread._threads_queues.items())
+            if len(_threads_queues) > 0:
+                tq: dict[threading.Thread, Any] = dict(concurrent.futures.thread._threads_queues).copy()
+                for t, q in tq.items():
+                    if not t.is_alive():
+                        self.logs.log(self._thdlevel,
+                                      'IO Threads in queue to delete: %s (%s)',
+                                      t.name, t.native_id)
+                        dict(concurrent.futures.thread._threads_queues).pop(t, None)
 
         except Exception as err:
             self.logs.error('General Error: %s', err, exc_info=True)
+
+    def garbage_collector_timer(self) -> None:
+        """Methode qui supprime les timers qui ont finis leurs job
+        """
+        try:
+            _timers = self.running_timers.copy()
+            for timer in _timers:
+                if not timer.is_alive():
+                    # timer.cancel()
+                    self.running_timers.remove(timer)
+                    self.logs.log(self._thdlevel,
+                                  '[TIMER STOP] Timer %s (%s) removed',
+                                  timer.name, timer.ident)
+
+        except AssertionError as ae:
+            self.logs.error('Assertion Error -> %s', ae)
 
     def get_thread(self, thread_name: str) -> DThread | None:
         """Check if the thread is still running! using the is_alive method of Threads.
@@ -136,6 +229,25 @@ class DefThread:
 
         return None
 
+    def thread_count(self, thread_name: str) -> int:
+        """This method return the number of existing threads
+        currently running or not running
+
+        Args:
+            thread_name (str): The name of the thread
+
+        Returns:
+            int: Number of threads
+        """
+        with self.ctx.Settings.THLOCK:
+            count = 0
+            for _dthread in self.running_threads:
+                _thread = _dthread.thread
+                if thread_name.lower() == _thread.name.lower():
+                    count += 1
+
+            return count
+
     def is_thread_exist(self, thread_name: str) -> bool:
         """Check if the thread exist in the local var (running_threads)
 
@@ -152,8 +264,29 @@ class DefThread:
 
         return False
 
+    def is_thread_alive(self, thread_name: str) -> bool:
+        """Check if the thread is still running! using the is_alive method of Threads.
+
+        Args:
+            thread_name (str): The thread name
+
+        Returns:
+            bool: True if is alive
+        """
+        for _dthread in self.running_threads:
+            _t = _dthread.thread
+            if _t.name.lower() == thread_name.lower():
+                if _t.is_alive():
+                    return True
+                else:
+                    return False
+
+        return False
+
     def stop_all_threads(self) -> None:
-        self.logs.debug("===================>>>[THREAD V2 CLEANING] Closing all Threads")
+        self.logs.log(self._thdlevel,
+                      "===================>>>[THREAD V%s CLEANING] Closing all Threads",
+                      self.version)
         _dthreads = self.running_threads.copy()
         for _dthread in _dthreads:
             _thread = _dthread.thread
@@ -161,9 +294,65 @@ class DefThread:
 
             # Set the flag to false
             _event.clear()
-            self.logs.debug("[THREAD V2 STOP] ID: %s | NAME: %s | LIVE: %s",
-                            _thread.ident, _thread.name, 'Yes' if _thread.is_alive() else 'No')
+            self.logs.log(self._thdlevel,
+                          "[THREAD V%s STOP] ID: %s | NAME: %s | LIVE: %s",
+                          self.version,
+                          _thread.ident,
+                          _thread.name, 'Yes' if _thread.is_alive() else 'No')
             _thread.join(timeout=5)
             self.running_threads.remove(_dthread)
 
+        if self.total_threads == 0:
+            self.running_threads.clear()
+            self.logs.log(self._thdlevel, "All threads have been cleaned")
+        else:
+            self.logs.error("Threads still available in the local variable: %s", self.running_threads)
+
         del _dthreads
+
+    def stop_all_timers(self) -> None:
+
+        _timers = self.running_timers.copy()
+        _maxloop = 1_000
+
+        # STOP ALL TIMERS
+        self.logs.log(self._thdlevel, "=======> Closing all timers!")
+        for timer in _timers:
+            _security = 0
+
+            # ask for cancellation
+            timer.cancel()
+
+            while timer.is_alive():
+                self.logs.log(self._thdlevel, '> waiting for %s to close', timer.name)
+                timer.cancel()
+                _security += 1
+
+                if _security > _maxloop:
+                    break
+
+            if timer.is_alive():
+                self.running_timers.remove(timer)
+                self.logs.log(self._thdlevel,
+                            '> Cancelling %s %s',
+                            timer.name, timer.native_id)
+            else:
+                self.logs.error("Impossible to stop the timer: %s (%s)", timer.name, timer.native_id)
+
+        if self.total_timers == 0:
+            self.running_timers.clear()
+            self.logs.log(self._thdlevel, "All Timers have been cleaned")
+        else:
+            self.logs.error("Timers still available in the local variable: %s", self.running_timers)
+
+    @property
+    def total_threads(self) -> int:
+        return len(self.running_threads)
+
+    @property
+    def total_timers(self) -> int:
+        return len(self.running_timers)
+
+    @property
+    def version(self) -> str:
+        return self.__version

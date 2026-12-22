@@ -426,3 +426,7 @@ class DThread(MainModel):
 class DTask(MainModel):
     task: asyncio.Task
     event: Optional[asyncio.Event]
+
+@dataclass
+class DTimer(MainModel):
+    timer: threading.Timer

@@ -15,9 +15,29 @@ class DAsyncio:
         self.ctx = loader
         self.logs = loader.Logs
         self._iolevel = loader.ServiceLogging.ASYNCI_LEVEL
+        self.__version = '1.0'
 
         self.running_iotasks: list[dfn.DTask] = self.ctx.Settings.RUNNING_ASYNC_TASKS
         self.running_iothreads: list[dfn.MThread] = self.ctx.Settings.RUNNING_ASYNC_THREADS
+
+    def garbage_collector_tasks(self):
+        """Methode qui supprime les tasks asyncio
+        qui ont finis leurs job.
+        """
+        _dtasks = self.running_iotasks.copy()
+
+        for _dtask in _dtasks:
+            _task = _dtask.task
+            try:
+                if _task.cancelled() or _task.done():
+                    self.running_iotasks.remove(_dtask)
+                    self.logs.log(self._iolevel,
+                                  '[IO TASK REMOVED] %s has been removed!',
+                                  _task.get_name())
+            except asyncio.exceptions.CancelledError as cerr:
+                self.logs.log(self._iolevel,
+                              '[IO TASK CANCELLED ERROR] %s (%s) CancelledError reached!',
+                              _task.get_name(), cerr)
 
     def create_task(self,
                     func: Callable[..., Coroutine[Any, Any, Any]],
@@ -147,6 +167,73 @@ class DAsyncio:
                             executor._max_workers)
         return result
 
+    async def stop_all_tasks(self) -> None:
+        self.logs.log(self._iolevel, "==> Closing all IO TASKS!")
+
+        try:
+            _tasks = list(self.running_iotasks)
+            self.running_iotasks.clear()
+        except Exception as e:
+            self.logs.error("[IO TASKS] copy impossible of running_iotasks: %r", e)
+            return
+
+        # 1. Release events loop
+        for _dtask in _tasks:
+            try:
+                if _dtask.event is not None:
+                    _dtask.event.clear()
+            except Exception as e:
+                self.logs.log(self._iolevel,
+                              "[IO TASK] Error on event %s: %r",
+                              _dtask.task.get_name(), e)
+
+        # 2. Cancel all tasks
+        for _dtask in _tasks:
+            try:
+                if not _dtask.task.done():
+                    _dtask.task.cancel()
+            except Exception as e:
+                self.logs.log(self._iolevel,
+                              "[IO TASK] Impossible to cancel %s: %r",
+                              _dtask.task.get_name(), e)
+
+        # 3. Wait for all tasks with 5 secondes timeout
+        pending = [d.task for d in _tasks if not d.task.done()]
+        if pending:
+            try:
+                _, still_pending = await asyncio.wait(pending, timeout=5)
+                for _t in still_pending:
+                    self.logs.log(self._iolevel,
+                                  "[IO TASK] %s did not respond to cancel",
+                                  _t.get_name())
+            except asyncio.CancelledError:
+                self.logs.error("[IO TASKS] Tasks cancelled by caller")
+            except Exception as e:
+                self.logs.error("[IO TASKS] Error when waiting the tasks: %r", e)
+
+        # 4. Retrieve results and exceptions to avoid warnings
+        for _dtask in _tasks:
+            try:
+                _t = _dtask.task
+                if not _t.done():
+                    self.logs.log(self._iolevel,
+                                  "[IO TASK] %s still active after stop",
+                                  _t.get_name())
+                elif _t.cancelled():
+                    self.logs.log(self._iolevel,
+                                  "[IO TASK] %s cancelled",
+                                  _t.get_name())
+                else:
+                    exc = _t.exception()
+                    if exc is not None:
+                        self.logs.log(self._iolevel,
+                                      "[IO TASK CRASH] %s : %r",
+                                      _t.get_name(), exc)
+            except Exception as e:
+                self.logs.log(self._iolevel,
+                              "[IO TASK] Error when reading the result: %r",
+                              e)
+
     def __create_asynctask(self, func: Coroutine[Any, Any, Any], *,
                            async_name: str | None = None,
                            run_once: bool = False) -> asyncio.Task:
@@ -205,3 +292,15 @@ class DAsyncio:
         except asyncio.InvalidStateError as ie:
             self.logs.log(self._iolevel, '[IO TASK CRASHED] %s %s terminated with invalid state error. %s',
                           task_or_future, task_name, ie)
+
+    @property
+    def total_iotasks(self) -> int:
+        return len(self.running_iotasks)
+
+    @property
+    def total_iothreads(self) -> int:
+        return len(self.running_iothreads)
+
+    @property
+    def version(self) -> str:
+        return self.__version

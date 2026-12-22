@@ -155,7 +155,7 @@ class Irc:
         if result_db is not None and result_db[0] > 0:
             self.ctx.Commands.drop_command('firstauth', 'core')
 
-        self.ctx.Base.create_thread(self.ctx.Utils.heartbeat, self.ctx, self.beat, run_once=True)
+        self.ctx.DThreading.create_thread(self.ctx.Utils.heartbeat, self.ctx, self.beat, run_once=True)
         self.ctx.DAsyncio.create_task(self.ctx.Utils.run_garbage_collector,
                                       self.ctx,
                                       task_name='Defender Collect Garbarge',

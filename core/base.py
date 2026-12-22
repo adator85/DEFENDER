@@ -30,12 +30,6 @@ class Base:
         self.Utils = loader.Utils
         self.logs = loader.Logs
 
-        # Liste des timers en cours
-        self.running_timers: list[threading.Timer] = self.Settings.RUNNING_TIMERS
-
-        # Liste des threads en cours
-        self.running_threads: list[dfn.DThread] = self.Settings.RUNNING_THREADS
-
         # Les sockets ouvert
         self.running_sockets: list[socket.socket] = self.Settings.RUNNING_SOCKETS
 
@@ -317,180 +311,6 @@ class Base:
 
         return None
 
-    def create_timer(self, time_to_wait: float, func: Callable[..., object],
-                     func_args: tuple = ()) -> None:
-
-        try:
-            t = threading.Timer(interval=time_to_wait, function=func, args=func_args)
-            t.name = func.__name__
-            t.start()
-
-            self.running_timers.append(t)
-
-            self.logs.debug("-- Timer ID : %s | Running Threads : %s",
-                            str(t.ident), len(threading.enumerate()))
-
-            return None
-
-        except AssertionError as ae:
-            self.logs.error('Assertion Error -> %s', ae)
-            return None
-
-    def create_thread(self, func: Callable[..., object], *args, run_once: bool = False, daemon: bool = True) -> None:
-        """Create a new thread and store it into running_threads variable
-        The created thread must always start with a threading.Event parameter.
-
-        Args:
-            func (object): The method/function you want to execute via this thread
-            args (tuple, optional): Arguments of the function/method. Defaults to ().
-            run_once (bool, optional): If you want to ensure that this method/function run once. Defaults to False.
-            daemon (bool, optional): If you want to ensure that this method/function run only once. Defaults to True.
-        """
-        try:
-            def custom_hook(_args: threading.ExceptHookArgs) -> None:
-                __thread = _args.thread
-                if __thread is not None:
-                    __name = __thread.name
-                    __id = __thread.ident
-                    if isinstance(_args.exc_value, TypeError):
-                        self.logs.error("You must add 'event' as first argument to your thread function '%s-%s-%s'",
-                                        __name, __id, _args.exc_value)
-                        return None
-
-                    self.logs.error('Thread failed: %s (%s) %s-%s',
-                                    _args.exc_value,
-                                    type(_args.exc_value),
-                                    __name, __id)
-                return None
-
-            threading.excepthook = custom_hook
-            _event = threading.Event()
-            _event.set() # set the flag to true
-            _name = func.__name__
-            _init_args = [_event]
-            _init_args.extend(list(args))
-            _final_args = tuple(_init_args)
-
-            # Clean unused threads first
-            self.garbage_collector_thread()
-
-            if run_once:
-                for thread in self.running_threads:
-                    if thread.thread.name == _name:
-                        return None
-
-            _thread = threading.Thread(target=func, args=_final_args, name=_name, daemon=daemon)
-            _thread.start()
-
-            self.running_threads.append(dfn.DThread(_thread, _event))
-            self.logs.debug('[THREAD V2 START] ID: %s | NAME: %s | #THREADS: %s',
-                            _thread.ident, _thread.name, len(threading.enumerate()))
-
-        except Exception as err:
-            self.logs.error('General Error: %s', err, exc_info=True)
-
-    def is_thread_alive(self, thread_name: str) -> bool:
-        """Check if the thread is still running! using the is_alive method of Threads.
-
-        Args:
-            thread_name (str): The thread name
-
-        Returns:
-            bool: True if is alive
-        """
-        for _dthread in self.running_threads:
-            thread = _dthread.thread
-            if thread.name.lower() == thread_name.lower():
-                if thread.is_alive():
-                    return True
-                else:
-                    return False
-
-        return False
-
-    def is_thread_exist(self, thread_name: str) -> bool:
-        """Check if the thread exist in the local var (running_threads)
-
-        Args:
-            thread_name (str): The thread name
-
-        Returns:
-            bool: True if the thread exist
-        """
-        for _dthread in self.running_threads:
-            thread = _dthread.thread
-            if thread.name.lower() == thread_name.lower():
-                    return True
-
-        return False
-
-    def thread_count(self, thread_name: str) -> int:
-        """This method return the number of existing threads 
-        currently running or not running
-
-        Args:
-            thread_name (str): The name of the thread
-
-        Returns:
-            int: Number of threads
-        """
-        with self.Settings.THLOCK:
-            count = 0
-            for _dthread in self.running_threads:
-                _thread = _dthread.thread
-                if thread_name.lower() == _thread.name.lower():
-                    count += 1
-
-            return count
-
-    def garbage_collector_timer(self) -> None:
-        """Methode qui supprime les timers qui ont finis leurs job
-        """
-        try:
-            for timer in self.running_timers:
-                if not timer.is_alive():
-                    timer.cancel()
-                    self.running_timers.remove(timer)
-                    self.logs.debug('-- Timer %s removed', str(timer))
-                else:
-                    self.logs.debug('--* Timer %s Still running ...', str(timer))
-
-        except AssertionError as ae:
-            self.logs.error('Assertion Error -> %s', ae)
-
-    def garbage_collector_thread(self) -> None:
-        """Methode qui supprime les threads qui ont finis leurs job
-        """
-        try:
-            _iothreads = self.running_iothreads.copy()
-            _threads = self.running_threads.copy()
-
-            for _dthread in _threads:
-                _thread = _dthread.thread
-                if not _thread.is_alive():
-                    self.running_threads.remove(_dthread)
-                    self.logs.debug('[THREAD V2 CLEAN] ID: %s | NAME: %s',
-                                    _thread.native_id, _thread.name)
-
-            for _iothread in _iothreads:
-                _iothd = _iothread.thread_obj
-                if not _iothd.is_alive():
-                    self.running_iothreads.remove(_iothread)
-                    _iothread.executor.shutdown()
-                    self.logs.debug('[IO THREAD CLEAN] ID: %s | NAME: %s',
-                                    _iothd.native_id, _iothd.name)
-
-            _threads_queues = list(concurrent.futures.thread._threads_queues.items())
-            if len(_threads_queues) > 0:
-                tq: dict[threading.Thread, Any] = dict(concurrent.futures.thread._threads_queues).copy()
-                for t, q in tq.items():
-                    if not t.is_alive():
-                        self.logs.debug('IO Threads in queue to delete: %s (%s)', t.name, t.native_id)
-                        dict(concurrent.futures.thread._threads_queues).pop(t, None)
-
-        except Exception as err:
-            self.logs.error('General Error: %s', err, exc_info=True)
-
     def garbage_collector_sockets(self) -> None:
 
         for soc in self.running_sockets:
@@ -501,21 +321,6 @@ class Base:
             soc.close()
             self.running_sockets.remove(soc)
             self.logs.debug('-- Socket ==> closed %s', str(soc.fileno()))
-
-    def garbage_collector_tasks(self) -> None:
-        """Methode qui supprime les threads qui ont finis leurs job
-        """
-        _dtasks = self.running_iotasks.copy()
-
-        for _dtask in _dtasks:
-            _task = _dtask.task
-            try:
-                if _task.cancelled() or _task.done():
-                    self.running_iotasks.remove(_dtask)
-                    self.logs.debug('[IO TASK REMOVED] %s has been removed!', _task.get_name())
-            except asyncio.exceptions.CancelledError as cerr:
-                self.logs.debug('[IO TASK CANCELLED ERROR] %s (%s) CancelledError reached!',
-                                _task.get_name(), cerr)
 
     def db_init(self) -> tuple[Engine, Connection]:
 
@@ -744,9 +549,9 @@ class Base:
 
         if not self.periodic_func:
             # Run Garbage Collector Timer
-            self.garbage_collector_timer()
-            self.garbage_collector_thread()
-            self.garbage_collector_tasks()
+            self.Loader.DThreading.garbage_collector_timer()
+            self.Loader.DThreading.garbage_collector_thread()
+            self.Loader.DAsyncio.garbage_collector_tasks()
             # self.garbage_collector_sockets()
             return None
 
@@ -794,20 +599,6 @@ class Base:
             self.running_sockets.remove(soc)
             self.logs.debug('> Socket ==> closed %s', str(soc.fileno()))
 
-    def stop_all_threads(self) -> None:
-        self.logs.debug("=======> Closing all Threads")
-        _dthreads = self.running_threads.copy()
-        for _dthread in _dthreads:
-            _thread = _dthread.thread
-            _event = _dthread.event
-
-            # Set the flag to false
-            _event.clear()
-            self.logs.debug("[THREAD V2 STOP] ID: %s | NAME: %s | LIVE: %s",
-                            _thread.ident, _thread.name, 'Yes' if _thread.is_alive() else 'No')
-            _thread.join(timeout=5)
-            self.running_threads.remove(_dthread)
-
     def stop_all_io_threads(self) -> None:
 
         # STOP ALL IO-THREADS
@@ -828,72 +619,6 @@ class Base:
                 self.logs.debug('IO Threads in queue: %s', t)
                 dict(concurrent.futures.thread._threads_queues).pop(t, None)
 
-    async def stop_all_timers(self) -> None:
-
-        _timers = self.running_timers.copy()
-        # STOP ALL TIMERS
-        self.logs.debug("=======> Closing all timers!")
-        for timer in _timers:
-            while timer.is_alive():
-                self.logs.debug('> waiting for %s to close', timer.name)
-                timer.cancel()
-                await asyncio.sleep(0.2)
-            self.running_timers.remove(timer)
-            self.logs.debug('> Cancelling %s %s', timer.name, timer.native_id)
-
-    async def stop_all_tasks(self) -> None:
-        self.logs.debug("=======> Closing all IO TASKS!")
-
-        try:
-            _tasks = list(self.running_iotasks)
-            self.running_iotasks.clear()
-        except Exception as e:
-            self.logs.error("[IO TASKS] copy impossible of running_iotasks: %r", e)
-            return
-
-        # 1. Release events loop
-        for _dtask in _tasks:
-            try:
-                if _dtask.event is not None:
-                    _dtask.event.clear()
-            except Exception as e:
-                self.logs.debug("[IO TASK] Error on event %s: %r", _dtask.task.get_name(), e)
-
-        # 2. Cancel all tasks
-        for _dtask in _tasks:
-            try:
-                if not _dtask.task.done():
-                    _dtask.task.cancel()
-            except Exception as e:
-                self.logs.debug("[IO TASK] Impossible to cancel %s: %r", _dtask.task.get_name(), e)
-
-        # 3. Wait for all tasks with 5 secondes timeout
-        pending = [d.task for d in _tasks if not d.task.done()]
-        if pending:
-            try:
-                _, still_pending = await asyncio.wait(pending, timeout=5)
-                for _t in still_pending:
-                    self.logs.debug("[IO TASK] %s did not respond to cancel", _t.get_name())
-            except asyncio.CancelledError:
-                self.logs.error("[IO TASKS] Tasks cancelled by caller")
-            except Exception as e:
-                self.logs.error("[IO TASKS] Error when waiting the tasks: %r", e)
-
-        # 4. Retrieve results and exceptions to avoid warnings
-        for _dtask in _tasks:
-            try:
-                _t = _dtask.task
-                if not _t.done():
-                    self.logs.debug("[IO TASK] %s still active after stop", _t.get_name())
-                elif _t.cancelled():
-                    self.logs.debug("[IO TASK] %s cancelled", _t.get_name())
-                else:
-                    exc = _t.exception()
-                    if exc is not None:
-                        self.logs.debug("[IO TASK CRASH] %s : %r", _t.get_name(), exc)
-            except Exception as e:
-                self.logs.debug("[IO TASK] Error when reading the result: %r", e)
-
     async def on_serv_shutdown(self):
         """This method is running whenever the server is going to
         shutdown!
@@ -906,12 +631,15 @@ class Base:
             await loader.ModuleUtils.unload_one_module(_mod.module_name)
 
         # STOP CORRECTLY TASKS
-        _tasks: list[asyncio.Task] = [asyncio.create_task(loader.Base.stop_all_timers()),
-                                      asyncio.create_task(loader.Base.stop_all_tasks())]
+        _tasks: list[asyncio.Task] = [asyncio.create_task(loader.DAsyncio.stop_all_tasks())]
         if loader.RpcServer.live:
             _tasks.append(asyncio.create_task(loader.RpcServer.stop_rpc_server()))
         
         await asyncio.gather(*_tasks)
+
+        # STOP ALL THREADS AND TIMERS
+        loader.DThreading.stop_all_threads()
+        loader.DThreading.stop_all_timers()
 
         del (_tasks, loader, _modules)
 
@@ -924,27 +652,26 @@ class Base:
 
         # STOP ALL IO-THREADS
         self.stop_all_io_threads()
-        self.stop_all_threads()
 
         self.execute_periodic_action()
 
         self.logs.debug('IO Threads: %s', len(self.running_iothreads))
-        self.logs.debug('Old Threads: %s', len(self.running_threads))
+        self.logs.debug('Threads v%s: %s', self.Loader.DThreading.version, self.Loader.DThreading.total_threads)
+        self.logs.debug('Timers v%s: %s',self.Loader.DThreading.version, self.Loader.DThreading.total_timers)
         self.logs.debug('IO Tasks: %s', len(self.running_iotasks))
         self.logs.debug('Sockets: %s', len(self.running_sockets))
-        self.logs.debug('Timers: %s', len(self.running_timers))
+
 
         self.running_iothreads.clear()
-        self.running_threads.clear()
+        self.Loader.DThreading.running_timers.clear()
         self.running_iotasks.clear()
         self.running_sockets.clear()
-        self.running_timers.clear()
         self.Loader.ModuleUtils.DB_MODULES.clear()
 
         '''
         del (self.Loader.ModuleUtils.DB_MODULES,
              self.running_iothreads,
-             self.running_threads,
+             self.Loader.DThreading.running_threads,
              self.running_iotasks,
              self.running_sockets)
         '''

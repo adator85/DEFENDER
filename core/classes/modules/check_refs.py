@@ -292,7 +292,7 @@ def get_report() -> Optional[dict]:
     return LAST_REPORT
 
 
-def write_report_to_log(path: str = os.path.join('logs', 'leaks.log')) -> None:
+def write_report_to_log(path: str = os.path.join('data', 'logs', 'leaks.log')) -> None:
     """Append the last rehash report to a log file for history/diffing."""
     if LAST_REPORT is None:
         return

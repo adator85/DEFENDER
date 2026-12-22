@@ -95,13 +95,13 @@ async def rehash_service(uplink: 'Loader', nickname: str) -> None:
     uplink.Settings.set_cache('modules', uplink.ModuleUtils.DB_MODULES)
 
     # Remove heartbeat thread.
-    _running_threads = uplink.Base.running_threads.copy()
+    _running_threads = uplink.DThreading.running_threads.copy()
     for dthread in _running_threads:
         if dthread.thread.name == 'heartbeat':
             dthread.event.clear()
             while dthread.thread.is_alive():
                 continue
-            uplink.Base.running_threads.remove(dthread)
+            uplink.DThreading.running_threads.remove(dthread)
 
     _was_rpc_connected = uplink.RpcServer.live
     if _was_rpc_connected:
@@ -111,7 +111,7 @@ async def rehash_service(uplink: 'Loader', nickname: str) -> None:
     config_model_bakcup = uplink.Config.copy()
     _count_reloaded_modules = len(REHASH_MODULES)
 
-    await uplink.Base.stop_all_tasks()
+    await uplink.DAsyncio.stop_all_tasks()
 
     del (uplink.Utils, uplink.Config,
          uplink.Const, uplink.Definition)
@@ -213,7 +213,7 @@ async def rehash_service(uplink: 'Loader', nickname: str) -> None:
     if await uplink.ModuleUtils.db_load_all_existing_modules():
         uplink.Logs.debug('All modules loaded')
 
-    uplink.Base.create_thread(uplink.Utils.heartbeat, uplink, uplink.Irc.beat, run_once=True)
+    uplink.DThreading.create_thread(uplink.Utils.heartbeat, uplink, uplink.Irc.beat, run_once=True)
 
     _colors = uplink.Const.Colors
     await uplink.Irc.Protocol.send_priv_msg(
@@ -257,34 +257,34 @@ async def shutdown(uplink: 'Loader') -> None:
         await uplink.Base.on_serv_shutdown()
         return None
 
-        uplink.Logs.debug("=======> Unloading all modules!")
-        _tasks: list[asyncio.Task] = [asyncio.create_task(uplink.RpcServer.stop_rpc_server()),
-                                      asyncio.create_task(uplink.Base.stop_all_timers()),
-                                      asyncio.create_task(uplink.Base.stop_all_tasks())]
-        for module in uplink.ModuleUtils.model_get_loaded_modules().copy():
-            _tasks.append(
-                asyncio.create_task(
-                    uplink.ModuleUtils.unload_one_module(module.module_name)
-                )
-            )
+        # uplink.Logs.debug("=======> Unloading all modules!")
+        # _tasks: list[asyncio.Task] = [asyncio.create_task(uplink.RpcServer.stop_rpc_server()),
+        #                               asyncio.create_task(uplink.Base.stop_all_timers()),
+        #                               asyncio.create_task(uplink.DAsyncio.stop_all_tasks())]
+        # for module in uplink.ModuleUtils.model_get_loaded_modules().copy():
+        #     _tasks.append(
+        #         asyncio.create_task(
+        #             uplink.ModuleUtils.unload_one_module(module.module_name)
+        #         )
+        #     )
 
-        uplink.Base.stop_all_sockets()
-        uplink.Base.stop_all_threads()
-        uplink.Base.stop_all_io_threads()
+        # uplink.Base.stop_all_sockets()
+        # uplink.Base.stop_all_threads()
+        # uplink.Base.stop_all_io_threads()
 
-        await asyncio.gather(*_tasks)
+        # await asyncio.gather(*_tasks)
 
-        if uplink.Settings.RUNNING_ASYNC_TASKS:
-            await asyncio.wait([t.task for t in uplink.Settings.RUNNING_ASYNC_TASKS if t.task is not None])
+        # if uplink.Settings.RUNNING_ASYNC_TASKS:
+        #     await asyncio.wait([t.task for t in uplink.Settings.RUNNING_ASYNC_TASKS if t.task is not None])
 
-        uplink.Base.running_timers.clear()
-        uplink.Base.running_threads.clear()
-        uplink.Base.running_iotasks.clear()
-        uplink.Base.running_iothreads.clear()
-        uplink.Base.running_sockets.clear()
-        uplink.Base.db_close()
+        # uplink.Base.running_timers.clear()
+        # uplink.Base.running_threads.clear()
+        # uplink.Base.running_iotasks.clear()
+        # uplink.Base.running_iothreads.clear()
+        # uplink.Base.running_sockets.clear()
+        # uplink.Base.db_close()
 
-        return None
+        # return None
 
 async def force_shutdown(uplink: 'Loader') -> None:
     await asyncio.sleep(10)
